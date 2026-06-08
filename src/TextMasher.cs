@@ -1,25 +1,30 @@
 ﻿using System.Reflection;
+using MonoMod.RuntimeDetour;
 using Modding;
+using System;
 
 namespace TextMasher;
 
 public class TextMasher : Mod
 {
-    new public string GetName() => "TextMasher";
     public override string GetVersion() => "1.0.0.0";
 
     private static FieldInfo hiddenField;
-    private static FieldInfo proxyFSMField;
+    private FieldInfo proxyFSMField;
 
     private FixedUpdateDialogueBox fixedUpdate;
 
-    public override void Initialize () {
+    public override void Initialize() {
         hiddenField = typeof(DialogueBox).GetField("hidden", BindingFlags.NonPublic | BindingFlags.Instance);
         proxyFSMField = typeof(DialogueBox).GetField("proxyFSM", BindingFlags.NonPublic | BindingFlags.Instance);
 
-        On.DialogueBox.ShowPage += OnShowPage;
-        On.DialogueBox.Start += OnDialogueBoxStart;
-        On.DialogueBox.SendEndEvent += OnSendEndEvent;
+        MethodInfo DialogueBoxStart = typeof(DialogueBox).GetMethod("Start", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo DialogueBoxSendEndEvent = typeof(DialogueBox).GetMethod("SendEndEvent", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo DialogueBoxShowPage = typeof(DialogueBox).GetMethod("ShowPage", BindingFlags.Public | BindingFlags.Instance);
+
+        new Hook(DialogueBoxStart, OnDialogueBoxStart);
+        new Hook(DialogueBoxShowPage, OnShowPage);
+        new Hook(DialogueBoxSendEndEvent, OnSendEndEvent);
     }
 
     internal static bool IsActive(DialogueBox self, bool log = false) {
@@ -29,12 +34,13 @@ public class TextMasher : Mod
         return !hidden && actionsEval;
     }
 
-    private void OnDialogueBoxStart(On.DialogueBox.orig_Start orig, DialogueBox self) {
+    private void OnDialogueBoxStart(Action<DialogueBox> orig, DialogueBox self) {
         orig(self);
         fixedUpdate = self.gameObject.AddComponent<FixedUpdateDialogueBox>();
     }
 
-    private void OnShowPage(On.DialogueBox.orig_ShowPage orig, DialogueBox self, int pageNum) {
+    private delegate void ShowPageOrig(DialogueBox self, int pageNum);
+    private void OnShowPage(ShowPageOrig orig, DialogueBox self, int pageNum) {
         orig(self, pageNum);
 
         if (IsActive(self))
@@ -43,7 +49,7 @@ public class TextMasher : Mod
         }
     }
 
-    private void OnSendEndEvent(On.DialogueBox.orig_SendEndEvent orig, DialogueBox self) {
+    private void OnSendEndEvent(Action<DialogueBox> orig, DialogueBox self) {
         orig(self);
 
         if (IsActive(self))
